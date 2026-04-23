@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgroCampo — Mapa de Cultivos</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0f1a12;
+  --panel: #1a2b1e;
+  --panel-hover: #243828;
+  --border: #2d4a33;
+  --text: #e8f0ea;
+  --text-muted: #8ba893;
+  --accent: #4ade80;
+  --accent-dim: #22734a;
+  --danger: #ef4444;
+  --shadow: rgba(0,0,0,0.4);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text); overflow:hidden; height:100vh; }
+#map { width:100%; height:100vh; z-index:1; }
+
+.top-bar {
+  position:fixed; top:0; left:0; right:0; height:56px;
+  background:linear-gradient(180deg,rgba(15,26,18,0.95),rgba(15,26,18,0.8));
+  backdrop-filter:blur(12px); border-bottom:1px solid var(--border);
+  display:flex; align-items:center; padding:0 20px; z-index:1000; gap:16px;
+}
+.logo { font-family:'Instrument Serif',serif; font-size:22px; color:var(--accent); }
+.logo span { color:var(--text-muted); font-size:14px; font-family:'DM Sans'; margin-left:8px; }
+.top-bar .sep { width:1px; height:28px; background:var(--border); }
+.campaign-selector { display:flex; align-items:center; gap:8px; }
+.campaign-selector label { font-size:12px; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px; }
+.campaign-selector select, .ifield {
+  background:var(--panel); border:1px solid var(--border); color:var(--text);
+  padding:6px 12px; border-radius:6px; font-family:'DM Sans'; font-size:13px; outline:none;
+}
+.ifield:focus { border-color:var(--accent); }
+.top-stats { margin-left:auto; display:flex; gap:20px; }
+.stat-item { text-align:center; }
+.stat-item .val { font-size:16px; font-weight:700; color:var(--accent); }
+.stat-item .lbl { font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.5px; }
+
+.toolbar {
+  position:fixed; left:16px; top:80px; z-index:1000;
+  display:flex; flex-direction:column; gap:2px;
+  background:var(--panel); border:1px solid var(--border); border-radius:12px;
+  padding:6px; box-shadow:0 8px 32px var(--shadow);
+}
+.tool-btn {
+  width:42px; height:42px; border:none; background:transparent; color:var(--text-muted);
+  border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  transition:all .15s; position:relative;
+}
+.tool-btn:hover { background:var(--panel-hover); color:var(--text); }
+.tool-btn.active { background:var(--accent-dim); color:var(--accent); }
+.tool-btn svg { width:20px; height:20px; }
+.tool-btn .tip {
+  position:absolute; left:52px; background:var(--bg); border:1px solid var(--border);
+  color:var(--text); padding:4px 10px; border-radius:6px; font-size:12px;
+  white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .15s;
+}
+.tool-btn:hover .tip { opacity:1; }
+.tool-divider { height:1px; background:var(--border); margin:4px 2px; }
+
+.shape-picker {
+  position:fixed; left:72px; top:80px; z-index:1001;
+  background:var(--panel); border:1px solid var(--border); border-radius:12px;
+  padding:8px; box-shadow:0 8px 32px var(--shadow); display:none; flex-direction:column; gap:4px;
+}
+.shape-picker.show { display:flex; }
+.shape-picker .sp-title {
+  font-size:10px; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);
+  padding:2px 6px 6px; border-bottom:1px solid var(--border); margin-bottom:2px;
+}
+.shape-btn {
+  display:flex; align-items:center; gap:8px; padding:8px 12px;
+  border:1px solid transparent; background:transparent; color:var(--text-muted);
+  border-radius:8px; cursor:pointer; font-family:'DM Sans'; font-size:13px; transition:all .15s;
+}
+.shape-btn:hover { background:var(--panel-hover); color:var(--text); }
+.shape-btn.active { background:var(--accent-dim); color:var(--accent); }
+.shape-btn svg { width:18px; height:18px; flex-shrink:0; }
+
+.side-panel {
+  position:fixed; right:16px; top:72px; bottom:16px; width:290px; z-index:1000;
+  display:flex; flex-direction:column; gap:12px; overflow-y:auto;
+  scrollbar-width:thin; scrollbar-color:var(--border) transparent;
+}
+.panel-card {
+  background:var(--panel); border:1px solid var(--border); border-radius:12px;
+  padding:16px; box-shadow:0 4px 20px var(--shadow);
+}
+.panel-card h3 {
+  font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--text-muted);
+  margin-bottom:12px; display:flex; align-items:center; gap:6px;
+}
+.legend-item { display:flex; align-items:center; gap:10px; padding:5px 0; cursor:pointer; }
+.legend-item:hover { opacity:.8; }
+.legend-swatch { width:16px; height:16px; border-radius:4px; border:1px solid rgba(255,255,255,0.1); }
+.legend-label { font-size:13px; flex:1; }
+.legend-ha { font-size:12px; color:var(--text-muted); font-weight:600; }
+.parcel-item {
+  padding:10px; border:1px solid var(--border); border-radius:8px;
+  margin-bottom:8px; cursor:pointer; transition:all .15s;
+}
+.parcel-item:hover { border-color:var(--accent); background:var(--panel-hover); }
+.parcel-item.selected { border-color:var(--accent); background:rgba(74,222,128,0.08); }
+.parcel-name { font-weight:600; font-size:14px; margin-bottom:4px; }
+.parcel-meta { font-size:11px; color:var(--text-muted); display:flex; gap:10px; }
+.parcel-crops { display:flex; gap:4px; margin-top:6px; flex-wrap:wrap; }
+.crop-tag { font-size:10px; padding:2px 8px; border-radius:10px; color:#000; font-weight:600; }
+.camp-badge {
+  font-size:9px; padding:1px 6px; border-radius:8px; font-weight:600;
+  background:var(--accent-dim); color:var(--accent); display:inline-block; margin-right:3px;
+}
+.camp-badge.current { background:var(--accent); color:#000; }
+
+.modal-overlay {
+  position:fixed; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px);
+  z-index:2000; display:none; align-items:center; justify-content:center;
+}
+.modal-overlay.show { display:flex; }
+.modal {
+  background:var(--panel); border:1px solid var(--border); border-radius:16px;
+  padding:24px; width:420px; max-height:85vh; overflow-y:auto; box-shadow:0 20px 60px var(--shadow);
+}
+.modal h2 { font-family:'Instrument Serif',serif; font-size:22px; margin-bottom:4px; }
+.modal .subtitle { font-size:13px; color:var(--text-muted); margin-bottom:16px; }
+.crop-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+.crop-option {
+  display:flex; align-items:center; gap:8px; padding:10px 12px;
+  border:1px solid var(--border); border-radius:8px; cursor:pointer; transition:all .15s; font-size:13px;
+}
+.crop-option:hover { border-color:var(--accent); background:var(--panel-hover); }
+.crop-option.selected { border-color:var(--accent); background:rgba(74,222,128,0.1); }
+.crop-option .dot { width:12px; height:12px; border-radius:3px; flex-shrink:0; }
+.modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
+.btn {
+  padding:8px 20px; border-radius:8px; border:1px solid var(--border);
+  background:var(--panel-hover); color:var(--text); font-family:'DM Sans';
+  font-size:13px; cursor:pointer; transition:all .15s;
+}
+.btn:hover { border-color:var(--text-muted); }
+.btn-primary { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+.btn-primary:hover { background:#5eeb94; }
+.fg { margin-bottom:14px; }
+.fg label { font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px; }
+.fg select,.fg input { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); padding:8px 10px; border-radius:6px; font-family:'DM Sans'; font-size:13px; outline:none; }
+.fg input:focus,.fg select:focus { border-color:var(--accent); }
+.ccg { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+.cchk {
+  display:flex; align-items:center; justify-content:center; gap:4px; padding:6px 10px;
+  border:1px solid var(--border); border-radius:6px; cursor:pointer; font-size:12px; transition:all .15s;
+}
+.cchk:hover { border-color:var(--accent); }
+.cchk.active { border-color:var(--accent); background:var(--accent-dim); color:var(--accent); }
+
+.measure-tooltip {
+  background:rgba(15,26,18,0.9)!important; border:1px solid var(--accent)!important; color:var(--accent)!important;
+  padding:4px 8px!important; border-radius:6px!important; font-size:11px!important; font-weight:600!important;
+  font-family:'DM Sans',sans-serif!important;
+}
+.toast {
+  position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(80px);
+  background:var(--panel); border:1px solid var(--accent); color:var(--text);
+  padding:10px 20px; border-radius:10px; font-size:13px; z-index:3000;
+  transition:transform .3s ease; box-shadow:0 8px 32px var(--shadow);
+}
+.toast.show { transform:translateX(-50%) translateY(0); }
+.info-bar {
+  position:fixed; bottom:16px; left:16px; z-index:1000;
+  background:var(--panel); border:1px solid var(--border); border-radius:10px;
+  padding:8px 14px; font-size:12px; color:var(--text-muted); box-shadow:0 4px 20px var(--shadow);
+}
+.info-bar span { color:var(--accent); font-weight:600; }
+.info-bar a { color:var(--text-muted); font-size:11px; text-decoration:underline; }
+.credit-bar {
+  position:fixed; bottom:16px; right:16px; z-index:1000;
+  background:var(--panel); border:1px solid var(--border); border-radius:10px;
+  padding:8px 14px; font-size:11px; color:var(--text-muted); box-shadow:0 4px 20px var(--shadow);
+}
+.credit-bar span { color:var(--accent); font-weight:600; }
+.ctx-menu {
+  position:fixed; z-index:2500; background:var(--panel); border:1px solid var(--border);
+  border-radius:10px; padding:4px; box-shadow:0 8px 32px var(--shadow); display:none; min-width:180px;
+}
+.ctx-menu.show { display:block; }
+.ctx-item {
+  display:flex; align-items:center; gap:8px; padding:8px 12px; border:none;
+  background:transparent; color:var(--text); width:100%; text-align:left;
+  font-family:'DM Sans'; font-size:13px; border-radius:6px; cursor:pointer;
+}
+.ctx-item:hover { background:var(--panel-hover); }
+.ctx-item svg { width:16px; height:16px; color:var(--text-muted); }
+.ctx-item.danger { color:var(--danger); }
+.ctx-item.danger svg { color:var(--danger); }
+
+.tl-row { display:flex; align-items:center; gap:6px; margin-bottom:3px; }
+.tl-year { font-size:10px; width:46px; flex-shrink:0; }
+.tl-bar { display:flex; gap:3px; flex:1; }
+.tl-block { height:8px; border-radius:4px; flex:1; position:relative; cursor:pointer; }
+.tl-block .tl-tip {
+  position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
+  background:var(--bg); border:1px solid var(--border); color:var(--text);
+  padding:2px 6px; border-radius:4px; font-size:9px; white-space:nowrap;
+  opacity:0; transition:opacity .15s; pointer-events:none;
+}
+.tl-block:hover .tl-tip { opacity:1; }
+
+.leaflet-control-zoom,.leaflet-draw { display:none!important; }
+.leaflet-popup-content-wrapper { background:var(--panel)!important; border:1px solid var(--border)!important; border-radius:10px!important; color:var(--text)!important; box-shadow:0 8px 32px var(--shadow)!important; }
+.leaflet-popup-tip { background:var(--panel)!important; }
+.leaflet-popup-content { font-family:'DM Sans',sans-serif!important; font-size:13px!important; }
+.popup-title { font-weight:700; font-size:15px; margin-bottom:6px; }
+.popup-row { display:flex; justify-content:space-between; padding:3px 0; }
+.popup-label { color:var(--text-muted); }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="logo">AgroCampo <span>Gestión de Parcelas</span></div>
+  <div class="sep"></div>
+  <div class="campaign-selector">
+    <label>Campaña</label>
+    <select id="campaignSelect" onchange="switchCampaign(this.value)">
+      <option value="2024">2024/2025</option>
+      <option value="2023">2023/2024</option>
+      <option value="2022">2022/2023</option>
+    </select>
+  </div>
+  <div class="top-stats">
+    <div class="stat-item"><div class="val" id="totalHa">0</div><div class="lbl">Hectáreas</div></div>
+    <div class="stat-item"><div class="val" id="totalParcels">0</div><div class="lbl">Parcelas</div></div>
+    <div class="stat-item"><div class="val" id="totalCrops">0</div><div class="lbl">Cultivos</div></div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <button class="tool-btn active" id="btnSelect" onclick="setTool('select')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
+    <div class="tip">Seleccionar</div>
+  </button>
+  <button class="tool-btn" id="btnPolygon" onclick="setTool('polygon')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 18 20 6 20 2 8.5"/></svg>
+    <div class="tip">Dibujar parcela</div>
+  </button>
+  <button class="tool-btn" id="btnSubzone" onclick="setTool('subzone')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    <div class="tip">Añadir zona de cultivo</div>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" onclick="zoomMap(1)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    <div class="tip">Zoom +</div>
+  </button>
+  <button class="tool-btn" onclick="zoomMap(-1)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    <div class="tip">Zoom −</div>
+  </button>
+  <button class="tool-btn" onclick="resetView()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9"/><polyline points="3 3 3 9 9 9"/></svg>
+    <div class="tip">Vista general</div>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" onclick="toggleSatellite()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M2 12h20M12 2v20"/></svg>
+    <div class="tip">Cambiar capa</div>
+  </button>
+</div>
+
+<div class="shape-picker" id="shapePicker">
+  <div class="sp-title" id="shapePickerTitle">Forma</div>
+  <button class="shape-btn active" data-shape="free" onclick="setShape('free')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 18 20 6 20 2 8.5"/></svg>Dibujo libre
+  </button>
+  <button class="shape-btn" data-shape="rect" onclick="setShape('rect')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"/></svg>Rectángulo
+  </button>
+  <button class="shape-btn" data-shape="circle" onclick="setShape('circle')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>Círculo
+  </button>
+  <button class="shape-btn" data-shape="triangle" onclick="setShape('triangle')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 22 21 2 21"/></svg>Triángulo
+  </button>
+</div>
+
+<div class="side-panel">
+  <div class="panel-card"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>Leyenda de cultivos</h3><div id="legendList"></div></div>
+  <div class="panel-card"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Parcelas</h3><div id="parcelList"></div></div>
+  <div class="panel-card"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Campañas por parcela</h3><div id="campaignTimeline"></div></div>
+</div>
+
+<div class="info-bar">
+  Coord: <span id="coords">—</span> &nbsp;|&nbsp; Herramienta: <span id="currentTool">Seleccionar</span>
+  &nbsp;|&nbsp; <a href="#" onclick="clearAll();return false">Restaurar demo</a>
+</div>
+
+<div class="credit-bar">
+  Desarrollado por <span>Daniel Gallego</span> para <span>Escribano Cabañero S.L.</span>
+</div>
+
+<div class="ctx-menu" id="ctxMenu">
+  <button class="ctx-item" id="ctxEdit" onclick="ctxAction('edit')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Editar datos</button>
+  <button class="ctx-item" id="ctxShape" onclick="ctxAction('shape')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 18 20 6 20 2 8.5"/></svg>Editar forma</button>
+  <button class="ctx-item danger" id="ctxDelete" onclick="ctxAction('delete')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Eliminar</button>
+</div>
+
+<div class="modal-overlay" id="parcelModal">
+  <div class="modal">
+    <h2 id="pmTitle">Nueva parcela</h2>
+    <div class="subtitle" id="pmSub">Configura los datos</div>
+    <div class="fg"><label>Nombre</label><input type="text" id="pmName" class="ifield" placeholder="Ej: Finca Los Olivos" onkeydown="if(event.key==='Enter')confirmParcel()"/></div>
+    <div class="fg"><label>Campañas activas (la parcela aparecerá en estas campañas)</label><div class="ccg" id="pmCamps"></div></div>
+    <div class="modal-actions"><button class="btn" onclick="closeParcelModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmParcel()">Guardar</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="cropModal">
+  <div class="modal">
+    <h2 id="cmTitle">Asignar cultivo</h2>
+    <div class="subtitle" id="cmSub">Selecciona el cultivo para esta zona</div>
+    <div class="crop-grid" id="cropGrid"></div>
+    <div class="fg"><label>Campaña de esta zona de cultivo</label><div class="ccg" id="zmCamps"></div></div>
+    <div class="fg"><label>Mes de siembra</label>
+      <select id="sowMonth" class="ifield"><option>Octubre</option><option>Noviembre</option><option>Diciembre</option><option>Enero</option><option>Febrero</option><option>Marzo</option><option>Abril</option><option>Mayo</option></select>
+    </div>
+    <div class="modal-actions"><button class="btn" onclick="closeCropModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmZone()">Guardar</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
